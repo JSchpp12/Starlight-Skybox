@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.26)
+cmake_minimum_required(VERSION 4.0)
 
 project(starlight_skybox
     DESCRIPTION "Skybox library for Starlight"
@@ -82,8 +82,6 @@ target_compile_features(${PROJECT_NAME} PUBLIC cxx_std_23)
 if (MSVC)
     target_compile_options(${PROJECT_NAME} PRIVATE
         /bigobj
-        /MP
-        /EHsc
         /Zc:__cplusplus
     )
 endif()
