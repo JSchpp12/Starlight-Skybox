@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.20)
 project(starlight_skybox
     DESCRIPTION "Skybox library for Starlight"
     LANGUAGES CXX
-    VERSION 1.0.2
+    VERSION 1.1.0
 )
 
 find_package(starlight_common CONFIG REQUIRED)
@@ -42,9 +42,8 @@ set(${PROJECT_NAME}_HEADERS
     ${CMAKE_CURRENT_SOURCE_DIR}/include/star_skybox/maker/MakeSkybox.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/include/star_skybox/factory/SkyboxFactory.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/include/star_skybox/command/SkyboxTypes.hpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/include/star_skybox/command/GetSkyboxInfo.hpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/include/star_skybox/command/GetAllSkyboxRegistrations.hpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/include/star_skybox/command/GetSkyboxInfoByPath.hpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/star_skybox/command/SkyboxQueryResult.hpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/star_skybox/command/GetSkyboxRegistration.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/include/star_skybox/service/SkyboxFileService.hpp
 )
 
@@ -66,9 +65,7 @@ set(${PROJECT_NAME}_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/star_skybox/maker/MakeSkybox.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/star_skybox/factory/SkyboxFactory.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/star_skybox/context/SkyboxContext.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/star_skybox/command/GetSkyboxInfo.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/star_skybox/command/GetAllSkyboxRegistrations.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/star_skybox/command/GetSkyboxInfoByPath.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/star_skybox/command/SkyboxQueryResult.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/star_skybox/service/SkyboxFileService.cpp
 )
 

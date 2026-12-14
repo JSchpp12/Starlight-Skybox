@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cassert>
 #include <cstddef>
+#include <type_traits>
 #include <utility>
 
 static std::uint16_t SkyboxFileHandleType()
@@ -19,25 +20,16 @@ static std::uint16_t SkyboxFileHandleType()
     return type;
 }
 
-static std::string EntryLabel(const std::filesystem::path &path)
-{
-    const std::string stem = path.stem().string();
-    return stem.empty() ? path.filename().string() : stem;
-}
-
 namespace star::skybox::service
 {
-SkyboxFileService::SkyboxFileService(std::string configuredTexturePath)
-    : m_configuredTexturePath(std::move(configuredTexturePath)), m_onGetSkyboxInfo(*this), m_onGetAll(*this),
-      m_onGetByPath(*this)
+SkyboxFileService::SkyboxFileService() : m_onGetRegistration(*this)
 {
 }
 
 SkyboxFileService::SkyboxFileService(SkyboxFileService &&other)
-    : m_configuredTexturePath(std::move(other.m_configuredTexturePath)),
-      m_libraryFuture(std::move(other.m_libraryFuture)), m_entries(std::move(other.m_entries)),
-      m_scanError(std::move(other.m_scanError)), m_libraryBuilt(other.m_libraryBuilt), m_cmd(other.m_cmd),
-      m_context(other.m_context), m_onGetSkyboxInfo(*this), m_onGetAll(*this), m_onGetByPath(*this)
+    : m_libraryFuture(std::move(other.m_libraryFuture)), m_entries(std::move(other.m_entries)),
+      m_registrations(std::move(other.m_registrations)), m_scanError(std::move(other.m_scanError)),
+      m_libraryBuilt(other.m_libraryBuilt), m_cmd(other.m_cmd), m_context(other.m_context), m_onGetRegistration(*this)
 {
     other.m_cmd = nullptr;
     other.m_context = nullptr;
@@ -57,9 +49,9 @@ SkyboxFileService &SkyboxFileService::operator=(SkyboxFileService &&other)
     if (m_cmd != nullptr)
         cleanupListeners(*m_cmd);
 
-    m_configuredTexturePath = std::move(other.m_configuredTexturePath);
     m_libraryFuture = std::move(other.m_libraryFuture);
     m_entries = std::move(other.m_entries);
+    m_registrations = std::move(other.m_registrations);
     m_scanError = std::move(other.m_scanError);
     m_libraryBuilt = other.m_libraryBuilt;
     m_cmd = other.m_cmd;
@@ -90,15 +82,15 @@ void SkyboxFileService::init()
 
     initListeners(*m_cmd);
 
-    auto skyboxParent = std::filesystem::path{m_configuredTexturePath}.parent_path();
-    if (skyboxParent.empty())
-        skyboxParent = "skybox";
+    // The library lives in the media tree's `skybox` directory; the IO payload resolves it (as-is -> media-relative
+    // -> exe-relative).
+    const std::filesystem::path skyboxParent{"skybox"};
 
     io::SkyboxLibraryReader reader;
     m_libraryFuture = reader.getFuture();
 
     auto payload = star::job::tasks::io::ReadPayload<io::SkyboxLibraryReader>{
-        .filePath = std::move(skyboxParent), .readFunction = std::move(reader), .kind = star::io::PathKind::directory};
+        .filePath = skyboxParent, .readFunction = std::move(reader), .kind = star::io::PathKind::directory};
     auto task = star::job::tasks::io::CreateReadTask(std::move(payload));
     star::command::file_io::ReadFromFile command{std::move(task)};
     m_cmd->submit(command);
@@ -112,16 +104,12 @@ void SkyboxFileService::shutdown()
 
 void SkyboxFileService::initListeners(star::core::CommandBus &bus)
 {
-    m_onGetSkyboxInfo.init(bus);
-    m_onGetAll.init(bus);
-    m_onGetByPath.init(bus);
+    m_onGetRegistration.init(bus);
 }
 
 void SkyboxFileService::cleanupListeners(star::core::CommandBus &bus)
 {
-    m_onGetSkyboxInfo.cleanup(bus);
-    m_onGetAll.cleanup(bus);
-    m_onGetByPath.cleanup(bus);
+    m_onGetRegistration.cleanup(bus);
 }
 
 void SkyboxFileService::ensureLibraryBuilt()
@@ -151,18 +139,21 @@ void SkyboxFileService::ensureLibraryBuilt()
         m_scanError = "unknown skybox library scan failure";
     }
 
-    std::size_t expectedEntries = 1;
+    std::size_t expectedEntries = 0;
     if (library.has_value() && library->has_value())
-        expectedEntries = library->value().size() + 1;
+        expectedEntries = library->value().size();
 
     m_entries.reserve(expectedEntries);
+    // The registration vector backs every lookup span, so reserve its final size before filling it.
+    m_registrations.reserve(expectedEntries);
 
     if (library.has_value())
     {
         if (*library)
         {
-            for (const auto &entry : library->value())
-                addEntry(entry.displayName, entry.texturePath);
+            for (const auto &texturePath : library->value())
+                addEntry(texturePath);
+            sortRegistrations();
         }
         else
         {
@@ -171,154 +162,171 @@ void SkyboxFileService::ensureLibraryBuilt()
     }
 }
 
-star::Handle SkyboxFileService::addEntry(std::string displayName, std::filesystem::path texturePath)
+star::Handle SkyboxFileService::addEntry(std::filesystem::path texturePath)
 {
     const std::string textureString = texturePath.string();
     const star::Handle handle{.type = SkyboxFileHandleType(), .id = static_cast<std::uint32_t>(m_entries.size())};
 
     auto read = io::SkyboxReadResult::request(*m_context, textureString);
-    m_entries.emplace(handle, SkyboxEntry{.displayName = std::move(displayName),
-                                          .texturePath = std::move(texturePath),
-                                          .error = std::nullopt,
-                                          .state = std::move(read)});
+
+    const std::size_t registrationIndex = m_registrations.size();
+    command::SkyboxRegistration registration{std::move(texturePath)};
+    registration.handle = handle;
+    m_registrations.push_back(std::move(registration));
+    m_entries.emplace(handle, SkyboxEntry{.registrationIndex = registrationIndex, .pendingRead = std::move(read)});
 
     return handle;
 }
 
-std::optional<star::Handle> SkyboxFileService::findHandleByPath(const std::filesystem::path &texturePath) const
+void SkyboxFileService::sortRegistrations()
 {
-    for (const auto &[handle, entry] : m_entries)
+    // Entries live in a hash map, so iteration order is slot order. Restore the scan's deterministic (display name,
+    // then filename) order; callers that present or consume the list positionally rely on it.
+    std::sort(m_registrations.begin(), m_registrations.end(),
+              [](const command::SkyboxRegistration &lhs, const command::SkyboxRegistration &rhs) {
+                  if (lhs.getDisplayName() != rhs.getDisplayName())
+                      return lhs.getDisplayName() < rhs.getDisplayName();
+                  return lhs.getTexturePath().filename().string() < rhs.getTexturePath().filename().string();
+              });
+
+    for (std::size_t i = 0; i < m_registrations.size(); ++i)
+        m_entries.at(m_registrations[i].handle).registrationIndex = i;
+}
+
+void SkyboxFileService::resolve(std::size_t registrationIndex)
+{
+    auto &registration = m_registrations[registrationIndex];
+
+    if (registration.info.has_value() || !registration.error.empty())
+        return;
+
+    auto entryIt = m_entries.find(registration.handle);
+    if (entryIt == m_entries.end() || !entryIt->second.pendingRead.has_value())
     {
-        if (m_entries.at(handle).texturePath == texturePath)
-            return handle;
+        registration.error = registration.getTexturePath().string() + ": sidecar read result is no longer available";
+        return;
+    }
+
+    auto result = entryIt->second.pendingRead->get();
+    entryIt->second.pendingRead.reset();
+    if (!result)
+    {
+        registration.error = registration.getTexturePath().string() + ": " + result.error();
+        return;
+    }
+
+    registration.info = std::move(*result);
+}
+
+std::optional<std::size_t> SkyboxFileService::findRegistrationIndexByPath(
+    const std::filesystem::path &texturePath) const
+{
+    for (std::size_t i = 0; i < m_registrations.size(); ++i)
+    {
+        if (m_registrations[i].getTexturePath() == texturePath)
+            return i;
     }
 
     const std::string filename = texturePath.filename().string();
-    for (const auto &[handle, entry] : m_entries)
+    for (std::size_t i = 0; i < m_registrations.size(); ++i)
     {
-        if (m_entries.at(handle).texturePath.filename().string() == filename)
-            return handle;
+        if (m_registrations[i].getTexturePath().filename().string() == filename)
+            return i;
     }
 
     return std::nullopt;
 }
 
-std::expected<SkyboxInfo, command::SkyServiceException> SkyboxFileService::resolve(SkyboxEntry &entry)
+command::SkyboxLookupResult SkyboxFileService::lookupAll()
 {
-    if (entry.error.has_value())
-        return std::unexpected(command::SkyServiceException{*entry.error});
+    for (std::size_t i = 0; i < m_registrations.size(); ++i)
+        resolve(i);
 
-    if (auto *info = std::get_if<SkyboxInfo>(&entry.state))
-        return *info;
-
-    auto &read = std::get<io::SkyboxReadResult>(entry.state);
-    auto result = read.get();
-    if (!result)
-    {
-        entry.error = result.error();
-        return std::unexpected(command::SkyServiceException{entry.texturePath.string() + ": " + result.error()});
-    }
-
-    entry.state = std::move(*result);
-    return std::get<SkyboxInfo>(entry.state);
+    return std::span<const command::SkyboxRegistration>{m_registrations};
 }
 
-void SkyboxFileService::onGetSkyboxInfo(command::GetSkyboxInfo &cmd)
+command::SkyboxLookupResult SkyboxFileService::lookupByHandle(const star::Handle &handle)
 {
+    const auto it = m_entries.find(handle);
+    if (it == m_entries.end())
+        return std::unexpected(command::SkyServiceException{"Unknown skybox handle"});
+
+    const std::size_t registrationIndex = it->second.registrationIndex;
+    resolve(registrationIndex);
+
+    return std::span<const command::SkyboxRegistration>{m_registrations}.subspan(registrationIndex, 1);
+}
+
+command::SkyboxLookupResult SkyboxFileService::lookupByDisplayName(const std::string &displayName)
+{
+    const auto firstName =
+        std::lower_bound(m_registrations.begin(), m_registrations.end(), displayName,
+                         [](const command::SkyboxRegistration &registration, const std::string &name) {
+                             return registration.getDisplayName() < name;
+                         });
+
+    if (firstName == m_registrations.end() || firstName->getDisplayName() != displayName)
+        return std::unexpected(command::SkyServiceException{"Unknown skybox display name: " + displayName});
+
+    const auto lastName = std::find_if(firstName, m_registrations.end(), [&displayName](const auto &registration) {
+        return registration.getDisplayName() != displayName;
+    });
+
+    const std::size_t begin = static_cast<std::size_t>(firstName - m_registrations.begin());
+    const std::size_t count = static_cast<std::size_t>(lastName - firstName);
+    for (std::size_t i = begin; i < begin + count; ++i)
+        resolve(i);
+
+    return std::span<const command::SkyboxRegistration>{m_registrations}.subspan(begin, count);
+}
+
+command::SkyboxLookupResult SkyboxFileService::lookupByTexturePath(const std::filesystem::path &texturePath)
+{
+    const auto registrationIndex = findRegistrationIndexByPath(texturePath);
+    if (!registrationIndex.has_value())
+        return std::unexpected(command::SkyServiceException{"Unknown skybox texture path: " + texturePath.string()});
+
+    resolve(*registrationIndex);
+
+    return std::span<const command::SkyboxRegistration>{m_registrations}.subspan(*registrationIndex, 1);
+}
+
+void SkyboxFileService::onGetSkyboxRegistration(command::GetSkyboxRegistration &cmd)
+{
+    // The reply is filled in place: SkyboxQueryResult is non-copyable and non-moveable, and the command object
+    // outlives the synchronous dispatch below.
+    auto &reply = cmd.m_queryResult;
     try
     {
         ensureLibraryBuilt();
 
-        const auto it = m_entries.find(cmd.handle);
-        if (it == m_entries.end())
+        if (m_scanError.has_value())
         {
-            cmd.getReply().set(
-                command::GetSkyboxInfoResult{std::unexpected(command::SkyServiceException{"Unknown skybox handle"})});
+            reply.set(std::unexpected(command::SkyServiceException{*m_scanError}));
             return;
         }
 
-        cmd.getReply().set(resolve(it->second));
+        reply.set(std::visit(
+            [this](const auto &key) -> command::SkyboxLookupResult {
+                using Key = std::decay_t<decltype(key)>;
+                if constexpr (std::is_same_v<Key, command::AllSkyboxes>)
+                    return lookupAll();
+                else if constexpr (std::is_same_v<Key, command::ByHandle>)
+                    return lookupByHandle(key.handle);
+                else if constexpr (std::is_same_v<Key, command::ByDisplayName>)
+                    return lookupByDisplayName(key.name);
+                else
+                    return lookupByTexturePath(key.path);
+            },
+            cmd.key));
     }
     catch (const std::exception &e)
     {
-        cmd.getReply().set(command::GetSkyboxInfoResult{std::unexpected(command::SkyServiceException{e.what()})});
+        reply.set(std::unexpected(command::SkyServiceException{e.what()}));
     }
     catch (...)
     {
-        cmd.getReply().set(
-            command::GetSkyboxInfoResult{std::unexpected(command::SkyServiceException{"Unknown skybox error"})});
-    }
-}
-
-void SkyboxFileService::onGetAllSkyboxRegistrations(command::GetAllSkyboxRegistrations &cmd)
-{
-    try
-    {
-        ensureLibraryBuilt();
-
-        command::GetAllSkyboxRegistrationsReply reply;
-        reply.scanError = m_scanError;
-
-        for (auto &[handle, entry] : m_entries)
-        {
-            command::SkyboxRegistration registration{
-                .handle = handle, .displayName = entry.displayName, .texturePath = entry.texturePath};
-
-            auto resolved = resolve(entry);
-            if (resolved)
-                registration.info = *resolved;
-            else
-                registration.error = resolved.error().what();
-
-            reply.registrations.push_back(std::move(registration));
-        }
-
-        // Entries live in a hash map, so iteration order is slot order. Restore the scan's deterministic
-        // (display name, then filename) order for callers that present or consume the list positionally.
-        std::sort(reply.registrations.begin(), reply.registrations.end(),
-                  [](const command::SkyboxRegistration &lhs, const command::SkyboxRegistration &rhs) {
-                      if (lhs.displayName != rhs.displayName)
-                          return lhs.displayName < rhs.displayName;
-                      return lhs.texturePath.filename().string() < rhs.texturePath.filename().string();
-                  });
-
-        cmd.getReply().set(std::move(reply));
-    }
-    catch (const std::exception &e)
-    {
-        cmd.getReply().set(command::GetAllSkyboxRegistrationsReply{.scanError = e.what()});
-    }
-    catch (...)
-    {
-        cmd.getReply().set(
-            command::GetAllSkyboxRegistrationsReply{.scanError = "Unknown skybox registrations failure"});
-    }
-}
-
-void SkyboxFileService::onGetSkyboxInfoByPath(command::GetSkyboxInfoByPath &cmd)
-{
-    try
-    {
-        ensureLibraryBuilt();
-
-        const auto handle = findHandleByPath(cmd.texturePath);
-        if (!handle.has_value())
-        {
-            cmd.getReply().set(command::GetSkyboxInfoByPathResult{std::unexpected(
-                command::SkyServiceException{"Unknown skybox texture path: " + cmd.texturePath.string()})});
-            return;
-        }
-
-        cmd.getReply().set(resolve(m_entries.at(*handle)));
-    }
-    catch (const std::exception &e)
-    {
-        cmd.getReply().set(command::GetSkyboxInfoByPathResult{std::unexpected(command::SkyServiceException{e.what()})});
-    }
-    catch (...)
-    {
-        cmd.getReply().set(command::GetSkyboxInfoByPathResult{
-            std::unexpected(command::SkyServiceException{"Unknown skybox by-path error"})});
+        reply.set(std::unexpected(command::SkyServiceException{"Unknown skybox error"}));
     }
 }
 } // namespace star::skybox::service

@@ -8,17 +8,9 @@
 
 namespace star::skybox::io
 {
-/// @brief One selectable skybox discovered in the media tree.
-struct SkyboxLibraryEntry
-{
-    /// @brief Human-readable label: the sidecar's `name`, or the source file stem.
-    std::string displayName;
-    /// @brief Resolved absolute path of the source image, ready for MakeSkybox::setTexture.
-    std::filesystem::path texturePath;
-};
-
-/// @brief Result of a library scan: the discovered entries or a human-readable failure reason.
-using SkyboxLibraryResult = std::expected<std::vector<SkyboxLibraryEntry>, std::string>;
+/// @brief Result of a library scan: the discovered source-image paths (absolute, ready for
+/// MakeSkybox::setTexture) or a human-readable failure reason.
+using SkyboxLibraryResult = std::expected<std::vector<std::filesystem::path>, std::string>;
 
 /// @brief Scans a resolved directory for `*.skyboxinfo.json` sidecars and pairs each with its sibling `.exr`.
 /// @details Mirrors SkyboxInfoReader: the IO payload owns the candidate path and resolver and invokes this functor
@@ -39,7 +31,7 @@ class SkyboxLibraryReader
 
   private:
     /// @brief Enumerates the directory. Throws on filesystem errors; operator() publishes the failure.
-    [[nodiscard]] std::vector<SkyboxLibraryEntry> scan(const std::filesystem::path &directory) const;
+    [[nodiscard]] std::vector<std::filesystem::path> scan(const std::filesystem::path &directory) const;
 
     std::promise<SkyboxLibraryResult> m_result;
 };
