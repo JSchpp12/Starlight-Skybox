@@ -291,18 +291,20 @@ command::SkyboxLookupResult SkyboxFileService::lookupByTexturePath(const std::fi
 
 void SkyboxFileService::onGetSkyboxRegistration(command::GetSkyboxRegistration &cmd)
 {
+    // The reply is filled in place: SkyboxQueryResult is non-copyable and non-moveable, and the command object
+    // outlives the synchronous dispatch below.
+    auto &reply = cmd.m_queryResult;
     try
     {
         ensureLibraryBuilt();
 
         if (m_scanError.has_value())
         {
-            cmd.getReply().set(
-                command::SkyboxLookupResult{std::unexpected(command::SkyServiceException{*m_scanError})});
+            reply.set(std::unexpected(command::SkyServiceException{*m_scanError}));
             return;
         }
 
-        cmd.getReply().set(std::visit(
+        reply.set(std::visit(
             [this](const auto &key) -> command::SkyboxLookupResult {
                 using Key = std::decay_t<decltype(key)>;
                 if constexpr (std::is_same_v<Key, command::AllSkyboxes>)
@@ -318,12 +320,11 @@ void SkyboxFileService::onGetSkyboxRegistration(command::GetSkyboxRegistration &
     }
     catch (const std::exception &e)
     {
-        cmd.getReply().set(command::SkyboxLookupResult{std::unexpected(command::SkyServiceException{e.what()})});
+        reply.set(std::unexpected(command::SkyServiceException{e.what()}));
     }
     catch (...)
     {
-        cmd.getReply().set(
-            command::SkyboxLookupResult{std::unexpected(command::SkyServiceException{"Unknown skybox error"})});
+        reply.set(std::unexpected(command::SkyServiceException{"Unknown skybox error"}));
     }
 }
 } // namespace star::skybox::service

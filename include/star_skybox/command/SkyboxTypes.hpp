@@ -25,7 +25,6 @@ class SkyServiceException : public std::runtime_error
 };
 
 /// @brief One library entry surfaced to callers/GUI.
-/// @details The description is returned by value, so callers never hold a pointer into service storage.
 struct SkyboxRegistration
 {
     star::Handle handle{};
@@ -80,9 +79,9 @@ struct ByTexturePath
 /// @brief A typed lookup key; exactly one alternative is active.
 using SkyboxKey = std::variant<AllSkyboxes, ByHandle, ByDisplayName, ByTexturePath>;
 
-/// @brief Result of a skybox lookup: a view over the service's cached registrations.
-/// @details The span points into the service's pre-built, stable registration vector.
-/// It stays valid for the lifetime of the service: lookups return subranges and do not invalidate earlier spans.
-/// Callers that need the data after the service is gone must copy out of it.
+/// @brief Fill payload of a skybox lookup: the service's view plus the failure, if any.
+/// @details Internal plumbing for star_skybox::command::SkyboxQueryResult; the service's query handlers hand this
+/// to the result's fill method. Callers never see it directly: the reply type is SkyboxQueryResult, which holds the
+/// span privately.
 using SkyboxLookupResult = std::expected<std::span<const SkyboxRegistration>, SkyServiceException>;
 } // namespace star::skybox::command
