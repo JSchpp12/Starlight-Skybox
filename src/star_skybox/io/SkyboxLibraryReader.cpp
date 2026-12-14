@@ -2,8 +2,6 @@
 
 #include <starlight/core/logging/LoggingFactory.hpp>
 
-#include <nlohmann/json.hpp>
-
 #include <algorithm>
 #include <fstream>
 #include <stdexcept>
@@ -15,36 +13,11 @@ namespace star::skybox::io
 namespace
 {
 constexpr std::string_view kSidecarSuffix = ".skyboxinfo.json";
-}
-/// @brief Sidecar `name` when readable, otherwise the source stem.
-static std::string ReadDisplayName(const std::filesystem::path &sidecar, const std::string &fallback)
+} // namespace
+
+std::vector<std::filesystem::path> SkyboxLibraryReader::scan(const std::filesystem::path &directory) const
 {
-    try
-    {
-        std::ifstream stream(sidecar);
-        if (!stream)
-            return fallback;
-
-        const nlohmann::json json = nlohmann::json::parse(stream);
-        const auto it = json.find("name");
-        if (it != json.end() && it->is_string())
-        {
-            const auto name = it->get<std::string>();
-            if (!name.empty())
-                return name;
-        }
-    }
-    catch (const std::exception &e)
-    {
-        star::core::logging::warning("Failed to read skybox sidecar '", sidecar.string(), "': ", e.what());
-    }
-
-    return fallback;
-}
-
-std::vector<SkyboxLibraryEntry> SkyboxLibraryReader::scan(const std::filesystem::path &directory) const
-{
-    std::vector<SkyboxLibraryEntry> entries;
+    std::vector<std::filesystem::path> texturePaths;
 
     std::error_code iterationError;
     std::filesystem::directory_iterator iterator(directory, iterationError);
@@ -79,28 +52,26 @@ std::vector<SkyboxLibraryEntry> SkyboxLibraryReader::scan(const std::filesystem:
         if (!std::filesystem::is_regular_file(texturePath, imageError) || imageError)
             continue;
 
-        entries.push_back(SkyboxLibraryEntry{
-            .displayName = ReadDisplayName(iterator->path(), stem),
-            .texturePath = texturePath,
-        });
+        texturePaths.push_back(texturePath);
     }
 
     if (iterationError)
         throw std::runtime_error("Failed while enumerating skybox directory '" + directory.string() +
                                  "': " + iterationError.message());
 
-    std::sort(entries.begin(), entries.end(), [](const auto &lhs, const auto &rhs) {
-        if (lhs.displayName != rhs.displayName)
-            return lhs.displayName < rhs.displayName;
-        return lhs.texturePath.filename().string() < rhs.texturePath.filename().string();
-    });
+    // Directory iteration order is filesystem-dependent; sort by base file name so the scan result is
+    // deterministic (and matches the order the file service's registrations end up in).
+    std::sort(texturePaths.begin(), texturePaths.end(),
+              [](const std::filesystem::path &lhs, const std::filesystem::path &rhs) {
+                  return lhs.filename().string() < rhs.filename().string();
+              });
 
-    return entries;
+    return texturePaths;
 }
 
 int SkyboxLibraryReader::operator()(const std::filesystem::path &directory)
 {
-    SkyboxLibraryResult result = std::vector<SkyboxLibraryEntry>{};
+    SkyboxLibraryResult result = std::vector<std::filesystem::path>{};
 
     try
     {

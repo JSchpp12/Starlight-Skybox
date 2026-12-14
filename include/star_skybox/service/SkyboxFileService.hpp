@@ -86,7 +86,7 @@ class SkyboxFileService
     command::SkyboxLookupResult lookupByDisplayName(const std::string &displayName);
     command::SkyboxLookupResult lookupByTexturePath(const std::filesystem::path &texturePath);
 
-    star::Handle addEntry(std::string displayName, std::filesystem::path texturePath);
+    star::Handle addEntry(std::filesystem::path texturePath);
     std::optional<std::size_t> findRegistrationIndexByPath(const std::filesystem::path &texturePath) const;
     void initListeners(star::core::CommandBus &bus);
     void cleanupListeners(star::core::CommandBus &bus);

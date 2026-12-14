@@ -25,13 +25,39 @@ class SkyServiceException : public std::runtime_error
 };
 
 /// @brief One library entry surfaced to callers/GUI.
-struct SkyboxRegistration
+/// @details A throwaway record: consume it under the owning SkyboxQueryResult and copy out anything kept.
+class SkyboxRegistration
 {
+  public:
+    SkyboxRegistration() = default;
+    explicit SkyboxRegistration(std::filesystem::path texturePath)
+        : m_texturePath(std::move(texturePath)), m_displayName(m_texturePath.stem().string())
+    {
+    }
+
     star::Handle handle{};
-    std::string displayName;
-    std::filesystem::path texturePath;
+    /// @brief Sidecar content when its sidecar read succeeded; nullopt otherwise.
     std::optional<SkyboxInfo> info;
+    /// @brief Why this entry's sidecar could not be read, if any; separate from lookup failure, so one bad entry
+    /// cannot fail the whole query.
     std::string error;
+
+    /// @brief Human-readable label: the source image's base file name (no extension).
+    /// @details Captured once at registration, so every-frame consumers borrow the string instead of building one.
+    [[nodiscard]] const std::string &getDisplayName() const noexcept
+    {
+        return m_displayName;
+    }
+
+    /// @brief Resolved absolute path of the source image, ready for MakeSkybox::setTexture.
+    [[nodiscard]] const std::filesystem::path &getTexturePath() const noexcept
+    {
+        return m_texturePath;
+    }
+
+  private:
+    std::filesystem::path m_texturePath;
+    std::string m_displayName;
 };
 
 /// @brief Lookup key selecting the whole library.

@@ -151,8 +151,8 @@ void SkyboxFileService::ensureLibraryBuilt()
     {
         if (*library)
         {
-            for (const auto &entry : library->value())
-                addEntry(entry.displayName, entry.texturePath);
+            for (const auto &texturePath : library->value())
+                addEntry(texturePath);
             sortRegistrations();
         }
         else
@@ -162,7 +162,7 @@ void SkyboxFileService::ensureLibraryBuilt()
     }
 }
 
-star::Handle SkyboxFileService::addEntry(std::string displayName, std::filesystem::path texturePath)
+star::Handle SkyboxFileService::addEntry(std::filesystem::path texturePath)
 {
     const std::string textureString = texturePath.string();
     const star::Handle handle{.type = SkyboxFileHandleType(), .id = static_cast<std::uint32_t>(m_entries.size())};
@@ -170,8 +170,9 @@ star::Handle SkyboxFileService::addEntry(std::string displayName, std::filesyste
     auto read = io::SkyboxReadResult::request(*m_context, textureString);
 
     const std::size_t registrationIndex = m_registrations.size();
-    m_registrations.push_back(command::SkyboxRegistration{
-        .handle = handle, .displayName = std::move(displayName), .texturePath = std::move(texturePath)});
+    command::SkyboxRegistration registration{std::move(texturePath)};
+    registration.handle = handle;
+    m_registrations.push_back(std::move(registration));
     m_entries.emplace(handle, SkyboxEntry{.registrationIndex = registrationIndex, .pendingRead = std::move(read)});
 
     return handle;
@@ -183,9 +184,9 @@ void SkyboxFileService::sortRegistrations()
     // then filename) order; callers that present or consume the list positionally rely on it.
     std::sort(m_registrations.begin(), m_registrations.end(),
               [](const command::SkyboxRegistration &lhs, const command::SkyboxRegistration &rhs) {
-                  if (lhs.displayName != rhs.displayName)
-                      return lhs.displayName < rhs.displayName;
-                  return lhs.texturePath.filename().string() < rhs.texturePath.filename().string();
+                  if (lhs.getDisplayName() != rhs.getDisplayName())
+                      return lhs.getDisplayName() < rhs.getDisplayName();
+                  return lhs.getTexturePath().filename().string() < rhs.getTexturePath().filename().string();
               });
 
     for (std::size_t i = 0; i < m_registrations.size(); ++i)
@@ -202,7 +203,7 @@ void SkyboxFileService::resolve(std::size_t registrationIndex)
     auto entryIt = m_entries.find(registration.handle);
     if (entryIt == m_entries.end() || !entryIt->second.pendingRead.has_value())
     {
-        registration.error = registration.texturePath.string() + ": sidecar read result is no longer available";
+        registration.error = registration.getTexturePath().string() + ": sidecar read result is no longer available";
         return;
     }
 
@@ -210,7 +211,7 @@ void SkyboxFileService::resolve(std::size_t registrationIndex)
     entryIt->second.pendingRead.reset();
     if (!result)
     {
-        registration.error = registration.texturePath.string() + ": " + result.error();
+        registration.error = registration.getTexturePath().string() + ": " + result.error();
         return;
     }
 
@@ -222,14 +223,14 @@ std::optional<std::size_t> SkyboxFileService::findRegistrationIndexByPath(
 {
     for (std::size_t i = 0; i < m_registrations.size(); ++i)
     {
-        if (m_registrations[i].texturePath == texturePath)
+        if (m_registrations[i].getTexturePath() == texturePath)
             return i;
     }
 
     const std::string filename = texturePath.filename().string();
     for (std::size_t i = 0; i < m_registrations.size(); ++i)
     {
-        if (m_registrations[i].texturePath.filename().string() == filename)
+        if (m_registrations[i].getTexturePath().filename().string() == filename)
             return i;
     }
 
@@ -258,20 +259,21 @@ command::SkyboxLookupResult SkyboxFileService::lookupByHandle(const star::Handle
 
 command::SkyboxLookupResult SkyboxFileService::lookupByDisplayName(const std::string &displayName)
 {
-    const auto first = std::lower_bound(m_registrations.begin(), m_registrations.end(), displayName,
-                                        [](const command::SkyboxRegistration &registration, const std::string &name) {
-                                            return registration.displayName < name;
-                                        });
+    const auto firstName =
+        std::lower_bound(m_registrations.begin(), m_registrations.end(), displayName,
+                         [](const command::SkyboxRegistration &registration, const std::string &name) {
+                             return registration.getDisplayName() < name;
+                         });
 
-    if (first == m_registrations.end() || first->displayName != displayName)
+    if (firstName == m_registrations.end() || firstName->getDisplayName() != displayName)
         return std::unexpected(command::SkyServiceException{"Unknown skybox display name: " + displayName});
 
-    const auto last = std::find_if(first, m_registrations.end(), [&displayName](const auto &registration) {
-        return registration.displayName != displayName;
+    const auto lastName = std::find_if(firstName, m_registrations.end(), [&displayName](const auto &registration) {
+        return registration.getDisplayName() != displayName;
     });
 
-    const std::size_t begin = static_cast<std::size_t>(first - m_registrations.begin());
-    const std::size_t count = static_cast<std::size_t>(last - first);
+    const std::size_t begin = static_cast<std::size_t>(firstName - m_registrations.begin());
+    const std::size_t count = static_cast<std::size_t>(lastName - firstName);
     for (std::size_t i = begin; i < begin + count; ++i)
         resolve(i);
 

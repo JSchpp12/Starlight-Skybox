@@ -33,8 +33,7 @@ struct GetSkyboxRegistration : public star::common::IServiceCommand
     explicit GetSkyboxRegistration(SkyboxKey key) : key(std::move(key))
     {
     }
-    GetSkyboxRegistration(SkyboxKey key, uint16_t type)
-        : star::common::IServiceCommand(type), key(std::move(key))
+    GetSkyboxRegistration(SkyboxKey key, uint16_t type) : star::common::IServiceCommand(type), key(std::move(key))
     {
     }
 
