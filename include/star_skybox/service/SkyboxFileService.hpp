@@ -1,8 +1,6 @@
 #pragma once
 
-#include "star_skybox/command/GetAllSkyboxRegistrations.hpp"
-#include "star_skybox/command/GetSkyboxInfo.hpp"
-#include "star_skybox/command/GetSkyboxInfoByPath.hpp"
+#include "star_skybox/command/GetSkyboxRegistration.hpp"
 #include "star_skybox/io/SkyboxLibraryReader.hpp"
 #include "star_skybox/io/SkyboxReadResult.hpp"
 
@@ -10,13 +8,12 @@
 #include <star_common/Handle.hpp>
 #include <starlight/policy/command/ListenFor.hpp>
 
+#include <cstddef>
 #include <cstdint>
-#include <expected>
 #include <filesystem>
 #include <future>
 #include <optional>
 #include <string>
-#include <variant>
 #include <vector>
 
 namespace star::core
@@ -43,31 +40,16 @@ struct InitParameters;
 namespace star::skybox::service
 {
 template <typename T>
-using ListenForGetSkyboxInfo =
-    star::policy::command::ListenFor<T, command::GetSkyboxInfo, command::get_skybox_info::GetTypeName,
-                                     &T::onGetSkyboxInfo>;
-
-template <typename T>
-using ListenForGetAllSkyboxRegistrations =
-    star::policy::command::ListenFor<T, command::GetAllSkyboxRegistrations,
-                                     command::get_all_skybox_registrations::GetTypeName,
-                                     &T::onGetAllSkyboxRegistrations>;
-
-template <typename T>
-using ListenForGetSkyboxInfoByPath =
-    star::policy::command::ListenFor<T, command::GetSkyboxInfoByPath,
-                                     command::get_skybox_info_by_path::GetTypeName, &T::onGetSkyboxInfoByPath>;
+using ListenForGetSkyboxRegistration =
+    star::policy::command::ListenFor<T, command::GetSkyboxRegistration, command::get_skybox_registration::GetTypeName,
+                                     &T::onGetSkyboxRegistration>;
 
 /// @brief Owns the skybox library scan and every entry's sidecar read.
-/// @details Entries are keyed by stable handles. Each entry starts as an in-flight `SkyboxReadResult`; a command that
-/// requests that entry resolves it (blocking) and replaces it with a `SkyboxInfo`. The map is built once on the first
-/// command and is main-thread-only.
 class SkyboxFileService
 {
   public:
-    /// @param configuredTexturePath The skybox texture path from the app config. The library directory is derived
-    /// from its parent; the path is also surfaced as a synthetic entry when the scan does not contain it.
-    explicit SkyboxFileService(std::string configuredTexturePath);
+    /// @brief Scans the default `skybox` library directory.
+    SkyboxFileService();
     SkyboxFileService(const SkyboxFileService &) = delete;
     SkyboxFileService &operator=(const SkyboxFileService &) = delete;
     SkyboxFileService(SkyboxFileService &&other);
@@ -76,41 +58,48 @@ class SkyboxFileService
 
     void setInitParameters(star::service::InitParameters &params);
 
-    void negotiateWorkers(star::core::WorkerPool &, star::job::TaskManager &) {}
+    void negotiateWorkers(star::core::WorkerPool &, star::job::TaskManager &)
+    {
+    }
 
     void init();
 
     void shutdown();
 
-    void onGetSkyboxInfo(command::GetSkyboxInfo &cmd);
-    void onGetAllSkyboxRegistrations(command::GetAllSkyboxRegistrations &cmd);
-    void onGetSkyboxInfoByPath(command::GetSkyboxInfoByPath &cmd);
+    void onGetSkyboxRegistration(command::GetSkyboxRegistration &cmd);
 
   private:
+    /// @brief Bookkeeping for one library entry whose registration lives in m_registrations.
     struct SkyboxEntry
     {
-        std::string displayName;
-        std::filesystem::path texturePath;
-        std::optional<std::string> error;
-        std::variant<io::SkyboxReadResult, SkyboxInfo> state;
+        std::size_t registrationIndex{0};
+        std::optional<io::SkyboxReadResult> pendingRead;
     };
 
     void ensureLibraryBuilt();
-    std::expected<SkyboxInfo, command::SkyServiceException> resolve(SkyboxEntry &entry);
+    /// @brief Await one entry's sidecar read, recording the outcome on its registration.
+    void resolve(std::size_t registrationIndex);
+    void sortRegistrations();
+
+    command::SkyboxLookupResult lookupAll();
+    command::SkyboxLookupResult lookupByHandle(const star::Handle &handle);
+    command::SkyboxLookupResult lookupByDisplayName(const std::string &displayName);
+    command::SkyboxLookupResult lookupByTexturePath(const std::filesystem::path &texturePath);
+
     star::Handle addEntry(std::string displayName, std::filesystem::path texturePath);
-    std::optional<star::Handle> findHandleByPath(const std::filesystem::path &texturePath) const;
+    std::optional<std::size_t> findRegistrationIndexByPath(const std::filesystem::path &texturePath) const;
     void initListeners(star::core::CommandBus &bus);
     void cleanupListeners(star::core::CommandBus &bus);
 
-    std::string m_configuredTexturePath;
     std::future<io::SkyboxLibraryResult> m_libraryFuture;
     absl::flat_hash_map<star::Handle, SkyboxEntry, star::HandleHash> m_entries;
+    /// @brief Stable, pre-built registration storage. Lookups hand out spans into this vector, so it is only ever
+    /// filled during the initial scan (and re-sorted) and never resized afterwards.
+    std::vector<command::SkyboxRegistration> m_registrations;
     std::optional<std::string> m_scanError;
     bool m_libraryBuilt{false};
     star::core::CommandBus *m_cmd{nullptr};
     star::core::device::DeviceContext *m_context{nullptr};
-    ListenForGetSkyboxInfo<SkyboxFileService> m_onGetSkyboxInfo;
-    ListenForGetAllSkyboxRegistrations<SkyboxFileService> m_onGetAll;
-    ListenForGetSkyboxInfoByPath<SkyboxFileService> m_onGetByPath;
+    ListenForGetSkyboxRegistration<SkyboxFileService> m_onGetRegistration;
 };
 } // namespace star::skybox::service
