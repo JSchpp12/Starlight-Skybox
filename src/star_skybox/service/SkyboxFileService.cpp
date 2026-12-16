@@ -180,8 +180,8 @@ std::optional<std::size_t> SkyboxFileService::findRegistrationIndexByPath(
     const std::filesystem::path &texturePath) const
 {
     const auto texturePathAt = [this](std::size_t index) -> const std::filesystem::path & {
-        return m_store.visitAt(
-            index, [](const auto &entry) -> const std::filesystem::path & { return entry.getTexturePath(); });
+        return std::visit([](const auto &entry) -> const std::filesystem::path & { return entry.getTexturePath(); },
+                          m_store.cellAt(index));
     };
 
     const std::size_t count = m_store.size();
