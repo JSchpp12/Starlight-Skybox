@@ -4,7 +4,6 @@
 
 #include <cassert>
 #include <cstddef>
-#include <span>
 #include <variant>
 
 namespace star::skybox::service
@@ -26,10 +25,11 @@ class SkyboxQueryResult
     ~SkyboxQueryResult() = default;
 
     /// @brief True when the lookup was resolved; the matching entry list may still be empty.
-    [[nodiscard]] bool ok() const noexcept;
     [[nodiscard]] explicit operator bool() const noexcept;
+    /// @brief True when the lookup failed or was never fulfilled.
+    [[nodiscard]] bool operator!() const noexcept;
 
-    /// @brief Failure reason for an unresolved lookup; only meaningful when !ok().
+    /// @brief Failure reason for an unresolved lookup; only meaningful when operator! is true.
     /// @details Also returns a canned message while the result is still unfilled, so a forgotten reply cannot be
     /// mistaken for data.
     [[nodiscard]] const SkyServiceException &error() const noexcept;
@@ -43,25 +43,24 @@ class SkyboxQueryResult
     [[nodiscard]] const SkyboxRegistration &at(std::size_t index) const noexcept;
 
     /// @brief Visit every matched entry in lookup order.
-    /// @details @p visit is called with `const SkyboxRegistration &`; the entries are passed one at a time so no
-    /// view over the service's storage is exposed.
     template <typename FVisit> void forEach(FVisit &&visit) const
     {
-        assert(ok() && "SkyboxQueryResult::forEach() on a failed lookup");
-        for (const auto &entry : entries())
-            visit(entry);
+        assert(static_cast<bool>(*this) && "SkyboxQueryResult::forEach() on a failed lookup");
+        const auto &matches = entries();
+        for (std::size_t i = 0; i < matches.size(); i++)
+            visit(matches[i]);
     }
 
   private:
     /// @brief The reply's three states: never fulfilled, resolved failure, or the matched entry view.
-    using Outcome = std::variant<std::monostate, std::span<const SkyboxRegistration>, SkyServiceException>;
+    using Outcome = std::variant<std::monostate, SkyboxRegistrationView, SkyServiceException>;
 
     friend class star::skybox::service::SkyboxFileService;
 
-    /// @brief The matched entry view; only call after ok().
+    /// @brief The matched entry view; only call when operator bool is true.
     /// @details std::get's state check is the release-mode guard: a misuse compiles, but converting its throw into
     /// terminate keeps the failure immediate at runtime, so callers never need to observe a half-valid reply.
-    [[nodiscard]] const std::span<const SkyboxRegistration> &entries() const noexcept;
+    [[nodiscard]] const SkyboxRegistrationView &entries() const noexcept;
 
     /// @brief Fill the result in place. The service runs synchronously inside the command dispatch, so the result
     /// never moves and the held view stays exactly where the caller's command object lives.

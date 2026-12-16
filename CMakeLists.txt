@@ -3,8 +3,10 @@ cmake_minimum_required(VERSION 3.20)
 project(starlight_skybox
     DESCRIPTION "Skybox library for Starlight"
     LANGUAGES CXX
-    VERSION 1.1.0
+    VERSION 1.1.1
 )
+
+option(STARLIGHT_SKYBOX_BUILD_TESTS "Build Starlight-Skybox unit tests" OFF)
 
 # UndefinedBehaviorSanitizer (mirrors the superproject's STAR_ENABLE_UBSAN).
 option(STAR_ENABLE_UBSAN "Enable UBSan" OFF)
@@ -43,7 +45,6 @@ set(${PROJECT_NAME}_HEADERS
     ${CMAKE_CURRENT_SOURCE_DIR}/include/star_skybox/json/SkyboxInfo_JSON.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/include/star_skybox/io/SkyboxInfoReader.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/include/star_skybox/io/SkyboxLibraryReader.hpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/include/star_skybox/io/SkyboxReadResult.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/include/star_skybox/io/SkyboxReader.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/include/star_skybox/textures/detail/SelectSkyboxTextureFormat.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/include/star_skybox/textures/detail/SkyboxTextureCreation.hpp
@@ -60,6 +61,7 @@ set(${PROJECT_NAME}_HEADERS
     ${CMAKE_CURRENT_SOURCE_DIR}/include/star_skybox/command/SkyboxQueryResult.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/include/star_skybox/command/GetSkyboxRegistration.hpp
     ${CMAKE_CURRENT_SOURCE_DIR}/include/star_skybox/service/SkyboxFileService.hpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/star_skybox/service/PendingSkyboxLibrary.hpp
 )
 
 set(${PROJECT_NAME}_SOURCES
@@ -67,7 +69,6 @@ set(${PROJECT_NAME}_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/src/star_skybox/json/SkyboxInfo_JSON.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/star_skybox/io/SkyboxInfoReader.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/star_skybox/io/SkyboxLibraryReader.cpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/src/star_skybox/io/SkyboxReadResult.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/star_skybox/textures/detail/SkyboxTextureCreation.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/star_skybox/textures/detail/SkyboxConversion.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/star_skybox/textures/detail/policy/CPUSampling.cpp
@@ -115,3 +116,8 @@ target_link_libraries(${PROJECT_NAME}
 )
 
 add_library(Starlight::skybox ALIAS ${PROJECT_NAME})
+
+if(STARLIGHT_SKYBOX_BUILD_TESTS)
+    enable_testing()
+    add_subdirectory(tests)
+endif()

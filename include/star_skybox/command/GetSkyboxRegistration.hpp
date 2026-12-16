@@ -21,7 +21,7 @@ inline constexpr const char *GetTypeName()
 /// @brief Resolve the library entries matching @p key.
 /// @details A default-constructed command selects the whole library. The reply is a non-copyable, non-moveable
 /// SkyboxQueryResult that lives in this command: the service fills it in place during the synchronous dispatch and
-/// keeps the registration span private, so callers read entries through the result and cannot hold onto the view.
+/// keeps the matched view private, so callers read entries through the result and cannot hold onto the view.
 struct GetSkyboxRegistration : public star::common::IServiceCommand
 {
     static constexpr std::string_view GetUniqueTypeName()

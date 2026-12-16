@@ -105,9 +105,40 @@ struct ByTexturePath
 /// @brief A typed lookup key; exactly one alternative is active.
 using SkyboxKey = std::variant<AllSkyboxes, ByHandle, ByDisplayName, ByTexturePath>;
 
-/// @brief Fill payload of a skybox lookup: the service's view plus the failure, if any.
-/// @details Internal plumbing for star_skybox::command::SkyboxQueryResult; the service's query handlers hand this
-/// to the result's fill method. Callers never see it directly: the reply type is SkyboxQueryResult, which holds the
-/// span privately.
-using SkyboxLookupResult = std::expected<std::span<const SkyboxRegistration>, SkyServiceException>;
+/// @brief Ordered view over a contiguous range of matched library entries.W
+class SkyboxRegistrationView
+{
+  public:
+    using Accessor = const SkyboxRegistration &(*)(const void *owner, std::size_t index) noexcept;
+
+    SkyboxRegistrationView() = default;
+    SkyboxRegistrationView(const void *owner, Accessor accessor, std::size_t begin, std::size_t count) noexcept
+        : m_owner(owner), m_accessor(accessor), m_begin(begin), m_count(count)
+    {
+    }
+
+    [[nodiscard]] bool empty() const noexcept
+    {
+        return m_count == 0;
+    }
+
+    [[nodiscard]] std::size_t size() const noexcept
+    {
+        return m_count;
+    }
+
+    [[nodiscard]] const SkyboxRegistration &operator[](std::size_t index) const noexcept
+    {
+        return m_accessor(m_owner, m_begin + index);
+    }
+
+  private:
+    const void *m_owner{nullptr};
+    Accessor m_accessor{nullptr};
+    std::size_t m_begin{0};
+    std::size_t m_count{0};
+};
+
+/// @brief Fill payload of a skybox lookup: the matched range plus the failure, if any.
+using SkyboxLookupResult = std::expected<SkyboxRegistrationView, SkyServiceException>;
 } // namespace star::skybox::command
