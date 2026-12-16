@@ -6,6 +6,8 @@ project(starlight_skybox
     VERSION 1.1.1
 )
 
+option(STARLIGHT_SKYBOX_BUILD_TESTS "Build Starlight-Skybox unit tests" OFF)
+
 # UndefinedBehaviorSanitizer (mirrors the superproject's STAR_ENABLE_UBSAN).
 option(STAR_ENABLE_UBSAN "Enable UBSan" OFF)
 if(STAR_ENABLE_UBSAN)
@@ -114,3 +116,8 @@ target_link_libraries(${PROJECT_NAME}
 )
 
 add_library(Starlight::skybox ALIAS ${PROJECT_NAME})
+
+if(STARLIGHT_SKYBOX_BUILD_TESTS)
+    enable_testing()
+    add_subdirectory(tests)
+endif()
