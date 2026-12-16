@@ -7,12 +7,12 @@
 
 #include <starlight/command/transfer/SubmitBufferTransfer.hpp>
 #include <starlight/command/transfer/SubmitTextureTransfer.hpp>
+#include <starlight/core/condition/ReadinessCondition.hpp>
 #include <starlight/core/device/DeviceContext.hpp>
 #include <starlight/core/device/managers/Buffer.hpp>
 #include <starlight/core/device/managers/GraphicsContainer.hpp>
 #include <starlight/core/device/managers/Image.hpp>
 #include <starlight/core/logging/LoggingFactory.hpp>
-#include <starlight/core/transfer/ReadinessCondition.hpp>
 
 #include <expected>
 #include <future>
@@ -151,10 +151,9 @@ SkyboxMakeResult MakeSkyboxGPU(star::core::device::DeviceContext &deviceContext,
     result.resource = image;
     // The conversion dispatch can only be recorded once the shared pipeline is built; the material service gates the
     // swap commit on this condition.
-    result.condition =
-        star::ReadinessCondition{.resource = state->pipeline.pipeline,
-                                 .readiness = star::PipelineReadiness{.manager = &deviceContext.getPipelineManager(),
-                                                                      .context = &deviceContext}};
+    result.condition = star::core::condition::ReadinessCondition{
+        state->pipeline.pipeline, star::core::condition::PipelineReadiness{
+                                      .manager = &deviceContext.getPipelineManager(), .context = &deviceContext}};
     if (bufferResult.semaphoreRecord.isInitialized())
     {
         result.wait = {.key = bufferResult.buffer,

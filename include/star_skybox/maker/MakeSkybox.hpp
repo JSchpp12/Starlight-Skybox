@@ -2,7 +2,7 @@
 
 #include "star_skybox/struct/SkyboxInfo.hpp"
 
-#include <starlight/core/transfer/ReadinessCondition.hpp>
+#include <starlight/core/condition/ReadinessCondition.hpp>
 #include <starlight/setup/RenderResourceSetup.hpp>
 
 #include <star_common/Handle.hpp>
@@ -36,7 +36,7 @@ struct SkyboxMakeResult
     /// conversion dispatch that reads the equirect source buffer.
     std::optional<star::setup::TransferWait> wait{};
     /// @brief Readiness conditions the material service must satisfy before committing the resource.
-    std::optional<star::ReadinessCondition> condition{};
+    std::optional<star::core::condition::ReadinessCondition> condition{};
 };
 
 /// @brief Loads a skybox description from a JSON file and submits the texture transfer request that backs it.

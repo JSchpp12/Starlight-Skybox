@@ -6,6 +6,21 @@ project(starlight_skybox
     VERSION 1.1.0
 )
 
+# UndefinedBehaviorSanitizer (mirrors the superproject's STAR_ENABLE_UBSAN).
+option(STAR_ENABLE_UBSAN "Enable UBSan" OFF)
+if(STAR_ENABLE_UBSAN)
+	if(NOT _star_ubsan_applied
+			AND CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU"
+			AND NOT CMAKE_CXX_SIMULATE_ID STREQUAL "MSVC")
+		message("${PROJECT_NAME} - Enable UBSAN")
+		add_compile_options(-fsanitize=undefined -fno-sanitize-recover=all -fno-omit-frame-pointer)
+		add_link_options(-fsanitize=undefined)
+		set(_star_ubsan_applied TRUE)
+	elseif(NOT _star_ubsan_applied)
+		message(STATUS "${PROJECT_NAME} - UBSan unavailable for ${CMAKE_CXX_COMPILER_ID} on this toolchain; skipping")
+	endif()
+endif()
+
 find_package(starlight_common CONFIG REQUIRED)
 find_package(nlohmann_json CONFIG REQUIRED)
 find_package(TBB CONFIG REQUIRED)
