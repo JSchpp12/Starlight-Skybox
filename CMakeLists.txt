@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.20)
 project(starlight_skybox
     DESCRIPTION "Skybox library for Starlight"
     LANGUAGES CXX
-    VERSION 1.1.0
+    VERSION 1.1.1
 )
 
 # UndefinedBehaviorSanitizer (mirrors the superproject's STAR_ENABLE_UBSAN).
