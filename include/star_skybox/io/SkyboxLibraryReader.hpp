@@ -8,14 +8,19 @@
 
 namespace star::skybox::io
 {
-/// @brief Result of a library scan: the discovered source-image paths (absolute, ready for
-/// MakeSkybox::setTexture) or a human-readable failure reason.
-using SkyboxLibraryResult = std::expected<std::vector<std::filesystem::path>, std::string>;
+/// @brief One skybox discovered by the root scan; its sidecar is resolved lazily.
+struct SkyboxLibraryScanEntry
+{
+    /// @brief Display name: the source image's base file name (no extension).
+    std::string displayName;
+    /// @brief Resolved absolute path of the source image.
+    std::filesystem::path texturePath;
+};
+
+/// @brief Result of a library scan: the discovered entries or a human-readable failure reason.
+using SkyboxLibraryResult = std::expected<std::vector<SkyboxLibraryScanEntry>, std::string>;
 
 /// @brief Scans a resolved directory for `*.skyboxinfo.json` sidecars and pairs each with its sibling `.exr`.
-/// @details Mirrors SkyboxInfoReader: the IO payload owns the candidate path and resolver and invokes this functor
-/// with the resolved path. Call getFuture() before moving the reader into the task. `operator()` never throws: the
-/// worker policy does not wrap task execution in a try/catch, so the promise is always satisfied.
 class SkyboxLibraryReader
 {
   public:
@@ -31,7 +36,7 @@ class SkyboxLibraryReader
 
   private:
     /// @brief Enumerates the directory. Throws on filesystem errors; operator() publishes the failure.
-    [[nodiscard]] std::vector<std::filesystem::path> scan(const std::filesystem::path &directory) const;
+    [[nodiscard]] std::vector<SkyboxLibraryScanEntry> scan(const std::filesystem::path &directory) const;
 
     std::promise<SkyboxLibraryResult> m_result;
 };

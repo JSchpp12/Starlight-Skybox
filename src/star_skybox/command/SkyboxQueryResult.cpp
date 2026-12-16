@@ -4,19 +4,19 @@
 
 namespace star::skybox::command
 {
-bool SkyboxQueryResult::ok() const noexcept
-{
-    return std::holds_alternative<std::span<const SkyboxRegistration>>(m_result);
-}
-
 SkyboxQueryResult::operator bool() const noexcept
 {
-    return ok();
+    return std::holds_alternative<SkyboxRegistrationView>(m_result);
+}
+
+bool SkyboxQueryResult::operator!() const noexcept
+{
+    return !std::holds_alternative<SkyboxRegistrationView>(m_result);
 }
 
 const SkyServiceException &SkyboxQueryResult::error() const noexcept
 {
-    assert(!ok() && "SkyboxQueryResult::error() on a successful lookup");
+    assert(!*this && "SkyboxQueryResult::error() on a successful lookup");
     static const SkyServiceException neverFulfilled{"Skybox lookup was never fulfilled"};
     if (const SkyServiceException *failure = std::get_if<SkyServiceException>(&m_result))
         return *failure;
@@ -25,33 +25,33 @@ const SkyServiceException &SkyboxQueryResult::error() const noexcept
 
 bool SkyboxQueryResult::empty() const noexcept
 {
-    assert(ok() && "SkyboxQueryResult::empty() on a failed lookup");
+    assert(static_cast<bool>(*this) && "SkyboxQueryResult::empty() on a failed lookup");
     return entries().empty();
 }
 
 std::size_t SkyboxQueryResult::size() const noexcept
 {
-    assert(ok() && "SkyboxQueryResult::size() on a failed lookup");
+    assert(static_cast<bool>(*this) && "SkyboxQueryResult::size() on a failed lookup");
     return entries().size();
 }
 
 const SkyboxRegistration &SkyboxQueryResult::front() const noexcept
 {
-    assert(ok() && !empty() && "SkyboxQueryResult::front() on an empty lookup");
-    return entries().front();
+    assert(static_cast<bool>(*this) && !empty() && "SkyboxQueryResult::front() on an empty lookup");
+    return entries()[0];
 }
 
 const SkyboxRegistration &SkyboxQueryResult::at(std::size_t index) const noexcept
 {
-    assert(ok() && "SkyboxQueryResult::at() on a failed lookup");
-    // std::span's operator[] is unchecked; guard it here.
+    assert(static_cast<bool>(*this) && "SkyboxQueryResult::at() on a failed lookup");
+    // The view's operator[] is unchecked; guard it here.
     assert(index < entries().size() && "SkyboxQueryResult::at() index out of range");
     return entries()[index];
 }
 
-const std::span<const SkyboxRegistration> &SkyboxQueryResult::entries() const noexcept
+const SkyboxRegistrationView &SkyboxQueryResult::entries() const noexcept
 {
-    return std::get<std::span<const SkyboxRegistration>>(m_result);
+    return std::get<SkyboxRegistrationView>(m_result);
 }
 
 void SkyboxQueryResult::set(SkyboxLookupResult result)

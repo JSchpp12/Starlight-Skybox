@@ -15,9 +15,9 @@ namespace
 constexpr std::string_view kSidecarSuffix = ".skyboxinfo.json";
 } // namespace
 
-std::vector<std::filesystem::path> SkyboxLibraryReader::scan(const std::filesystem::path &directory) const
+std::vector<SkyboxLibraryScanEntry> SkyboxLibraryReader::scan(const std::filesystem::path &directory) const
 {
-    std::vector<std::filesystem::path> texturePaths;
+    std::vector<SkyboxLibraryScanEntry> entries;
 
     std::error_code iterationError;
     std::filesystem::directory_iterator iterator(directory, iterationError);
@@ -52,26 +52,28 @@ std::vector<std::filesystem::path> SkyboxLibraryReader::scan(const std::filesyst
         if (!std::filesystem::is_regular_file(texturePath, imageError) || imageError)
             continue;
 
-        texturePaths.push_back(texturePath);
+        entries.push_back(
+            SkyboxLibraryScanEntry{.displayName = texturePath.stem().string(), .texturePath = texturePath});
     }
 
     if (iterationError)
         throw std::runtime_error("Failed while enumerating skybox directory '" + directory.string() +
                                  "': " + iterationError.message());
 
-    // Directory iteration order is filesystem-dependent; sort by base file name so the scan result is
-    // deterministic (and matches the order the file service's registrations end up in).
-    std::sort(texturePaths.begin(), texturePaths.end(),
-              [](const std::filesystem::path &lhs, const std::filesystem::path &rhs) {
-                  return lhs.filename().string() < rhs.filename().string();
-              });
+    // Directory iteration order is filesystem-dependent; sort on this worker thread in the final
+    // display-name-then-filename order so the file service stores entries without sorting again.
+    std::sort(entries.begin(), entries.end(), [](const SkyboxLibraryScanEntry &lhs, const SkyboxLibraryScanEntry &rhs) {
+        if (lhs.displayName != rhs.displayName)
+            return lhs.displayName < rhs.displayName;
+        return lhs.texturePath.filename().string() < rhs.texturePath.filename().string();
+    });
 
-    return texturePaths;
+    return entries;
 }
 
 int SkyboxLibraryReader::operator()(const std::filesystem::path &directory)
 {
-    SkyboxLibraryResult result = std::vector<std::filesystem::path>{};
+    SkyboxLibraryResult result = std::vector<SkyboxLibraryScanEntry>{};
 
     try
     {
